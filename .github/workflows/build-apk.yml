@@ -69,6 +69,16 @@ jobs:
           cp -r "$(dirname "$inner")"/. .
           ls -la
 
+      - name: Set app version
+        env:
+          VERSION: ${{ inputs.release_tag }}
+        run: |
+          f=crates/horizon-client/src/android/updater.rs
+          sed -i "s/^pub const CURRENT_VERSION: &str = \".*\";/pub const CURRENT_VERSION: \&str = \"${VERSION}\";/" "$f"
+          grep -n "CURRENT_VERSION: &str" "$f"
+          grep -q "CURRENT_VERSION: &str = \"${VERSION}\"" "$f" || { echo "Versiya yazilmadi"; exit 1; }
+          grep -n "REPO: &str" "$f"
+
       - name: Restore signing key
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
