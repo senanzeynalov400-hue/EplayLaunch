@@ -1,0 +1,113 @@
+
+name: Horizon Android APK Builder
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Enter your Release tag"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+
+    env:
+      CARGO_BUILD_JOBS: 2
+      CARGO_PROFILE_DEV_DEBUG: 0
+      HORIZON_TELEMETRY_URL: "off"
+
+    steps:
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.14"
+
+      - name: Download Horizon Release ZIP
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release_tag }}
+        run: |
+          mkdir -p /tmp/horizon
+          gh release download "$TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --dir /tmp/horizon
+
+          ZIP=$(find /tmp/horizon -maxdepth 1 \
+            -type f -iname '*.zip' -print -quit)
+
+          test -n "$ZIP"
+          mkdir -p /tmp/horizon/source
+          unzip -q "$ZIP" -d /tmp/horizon/source
+
+          ROOT=$(find /tmp/horizon/source \
+            -name android_build.py \
+            -type f -print -quit)
+
+          test -n "$ROOT"
+          echo "HORIZON_ROOT=$(dirname "$ROOT")" >> "$GITHUB_ENV"
+
+      - name: Install Android SDK and NDK
+        run: |
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+
+          if [[ ! -x "$sdkmanager" ]]; then
+            sdkmanager=$(find "$ANDROID_HOME/cmdline-tools" \
+              -type f -path '*/bin/sdkmanager' \
+              | sort -V | tail -n 1)
+          fi
+
+          test -x "$sdkmanager"
+
+          "$sdkmanager" --sdk_root="$ANDROID_HOME" \
+            "platforms;android-35" \
+            "build-tools;35.0.0" \
+            "ndk;28.2.13676358"
+
+      - name: Install Rust Android target
+        run: |
+          cd "$HORIZON_ROOT"
+          rustup show
+          rustup target add aarch64-linux-android
+
+      - name: Prepare Horizon resources
+        run: |
+          cd "$HORIZON_ROOT"
+          mkdir -p .local/android
+
+          python3 tools/android_prepare.py \
+            --java-home "$JAVA_HOME"
+
+      - name: Build ARM64 APK
+        run: |
+          cd "$HORIZON_ROOT"
+
+          python3 tools/android_build.py \
+            --abi arm64-v8a \
+            --public \
+            --profile release \
+            --sdk "$ANDROID_HOME" \
+            --java-home "$JAVA_HOME" \
+            --gradle "$(command -v gradle)" \
+            --ndk-version 28.2.13676358 \
+            --build-tools-version 35.0.0
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Horizon-Android-APK
+          path: ${{ env.HORIZON_ROOT }}/.local/android/apk/arm64-v8a/horizon-android-public.apk
+          if-no-files-found: error
+          retention-days: 14
+          
