@@ -1,4 +1,3 @@
-
 name: Horizon Android APK Builder
 
 on:
@@ -31,6 +30,21 @@ jobs:
     steps:
       - name: Checkout Horizon
         uses: actions/checkout@v4
+
+      - name: Download source from release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v1.0.0 --pattern 'Eplay.Launcher.zip' --repo "${{ github.repository }}"
+          unzip -q Eplay.Launcher.zip -d src
+          inner=$(find src -maxdepth 3 -type d -name tools | head -n 1)
+          if [ -z "$inner" ]; then
+            echo "Zip-in icinde tools qovlugu yoxdur"
+            find src -maxdepth 2
+            exit 1
+          fi
+          cp -r "$(dirname "$inner")"/. .
+          ls -la
 
       - name: Setup Java
         uses: actions/setup-java@v4
@@ -124,4 +138,3 @@ jobs:
           path: .local/android/apk/arm64-v8a/horizon-android-public.apk
           if-no-files-found: error
           retention-days: 14
-          
