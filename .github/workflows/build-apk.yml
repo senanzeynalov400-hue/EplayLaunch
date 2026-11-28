@@ -20,7 +20,7 @@ jobs:
 
     env:
       CARGO_BUILD_JOBS: 2
-      CARGO_PROFILE_RELEASE_DEBUG: 0
+      CARGO_PROFILE_DEV_DEBUG: 0
 
     steps:
       - name: Setup Java
@@ -39,22 +39,42 @@ jobs:
         with:
           gradle-version: "8.14"
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
       - name: Install Android SDK and NDK
         run: |
-          sdkmanager --install \
+          echo "Finding Android SDK..."
+
+          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" \
+            -type f -name sdkmanager -print -quit)
+
+          if [ -z "$SDKMANAGER" ]; then
+            echo "ERROR: sdkmanager not found"
+            exit 1
+          fi
+
+          echo "Accepting Android licenses..."
+          yes | "$SDKMANAGER" \
+            --sdk_root="$ANDROID_HOME" --licenses || true
+
+          echo "Installing Android packages..."
+
+          "$SDKMANAGER" --sdk_root="$ANDROID_HOME" \
+            "platform-tools" \
             "platforms;android-35" \
             "build-tools;35.0.0" \
             "ndk;28.2.13676358"
 
-      - name: Setup Rust
+      - name: Install Rust
         run: |
           rustup toolchain install 1.95.0 --profile minimal
+
           rustup target add \
             aarch64-linux-android \
             --toolchain 1.95.0
+
+          rustup default 1.95.0
+
+          rustc --version
+          cargo --version
 
       - name: Download Horizon Source
         env:
@@ -62,7 +82,7 @@ jobs:
         run: |
           mkdir -p /tmp/horizon/source
 
-          curl -fL \
+          curl -fL --retry 3 \
             "https://github.com/GoyDevv/Horizon-Android/archive/refs/tags/${TAG}.zip" \
             -o /tmp/horizon/source.zip
 
@@ -74,7 +94,7 @@ jobs:
             -type f -print -quit)
 
           if [ -z "$ROOT" ]; then
-            echo "android_build.py not found!"
+            echo "ERROR: android_build.py not found"
             exit 1
           fi
 
@@ -82,9 +102,9 @@ jobs:
 
           echo "HORIZON_ROOT=$PROJECT_ROOT" >> "$GITHUB_ENV"
 
-          echo "Source: $PROJECT_ROOT"
+          echo "Horizon source: $PROJECT_ROOT"
 
-      - name: Prepare Horizon
+      - name: Prepare Horizon Resources
         run: |
           cd "$HORIZON_ROOT"
 
@@ -106,11 +126,22 @@ jobs:
             --ndk-version 28.2.13676358 \
             --build-tools-version 35.0.0
 
+      - name: Verify APK
+        run: |
+          APK="$HORIZON_ROOT/.local/android/apk/arm64-v8a/horizon-android-public.apk"
+
+          if [ ! -f "$APK" ]; then
+            echo "ERROR: APK was not generated"
+            exit 1
+          fi
+
+          ls -lh "$APK"
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: Horizon-Android-APK
-          path: .local/android/apk/arm64-v8a/horizon-android-public.apk
+          path: ${{ env.HORIZON_ROOT }}/.local/android/apk/arm64-v8a/horizon-android-public.apk
           if-no-files-found: error
           retention-days: 14
           
