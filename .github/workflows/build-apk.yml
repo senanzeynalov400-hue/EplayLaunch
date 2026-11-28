@@ -82,6 +82,12 @@ jobs:
           test -f packaging/android/java/dev/horizon/android/UpdateFileProvider.java || { echo "Patch fayllari yoxdur"; exit 1; }
           grep -q "senanzeynalov400-hue/EplayLaunch" crates/horizon-client/src/android/updater.rs || { echo "Repo adi duzgun deyil"; exit 1; }
 
+      - name: Fix title.rs compile error
+        run: |
+          f=crates/horizon-client/src/title.rs
+          sed -i '/fn draw_mod_settings(/ s/_h: f32/h: f32/' "$f"
+          grep -n "fn draw_mod_settings" "$f"
+
       - name: Set app version
         env:
           VERSION: ${{ inputs.release_tag }}
