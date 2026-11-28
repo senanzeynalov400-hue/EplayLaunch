@@ -4,13 +4,18 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Horizon Build Version"
+        description: "Versiya (meselen 1.0.1)"
         required: true
         default: "1.0.1"
         type: string
+      release_notes:
+        description: "Yenilikler (yeni setir ucun \\n yazin)"
+        required: true
+        default: "Yenilikler yazilmayib"
+        type: string
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: horizon-android-build
@@ -31,6 +36,24 @@ jobs:
       - name: Checkout Horizon
         uses: actions/checkout@v4
 
+      - name: Check version and signing key
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: |
+          if ! [[ "${{ inputs.release_tag }}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Versiya 1.0.1 formatinda olmalidir"
+            exit 1
+          fi
+          if gh release view "v${{ inputs.release_tag }}" --repo "${{ github.repository }}" > /dev/null 2>&1; then
+            echo "v${{ inputs.release_tag }} artiq movcuddur. Versiyani artirin."
+            exit 1
+          fi
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "ANDROID_KEYSTORE_B64 secret yoxdur. Evvel 'Create Keystore' workflow-unu isledin."
+            exit 1
+          fi
+
       - name: Download source from release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -45,6 +68,14 @@ jobs:
           fi
           cp -r "$(dirname "$inner")"/. .
           ls -la
+
+      - name: Restore signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: |
+          mkdir -p .local/android
+          echo "$KEYSTORE_B64" | base64 -d > .local/android/debug.keystore
+          ls -l .local/android/debug.keystore
 
       - name: Setup Java 25
         uses: actions/setup-java@v4
@@ -170,3 +201,19 @@ jobs:
           path: .local/android/apk/arm64-v8a/horizon-android-public.apk
           if-no-files-found: error
           retention-days: 14
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.release_tag }}
+          NOTES: ${{ inputs.release_notes }}
+        run: |
+          cp .local/android/apk/arm64-v8a/horizon-android-public.apk "Eplay-${VERSION}.apk"
+          printf '%b' "$NOTES" > notes.txt
+          gh release create "v${VERSION}" "Eplay-${VERSION}.apk" \
+            --repo "${{ github.repository }}" \
+            --target "${{ github.sha }}" \
+            --title "Eplay ${VERSION}" \
+            --notes-file notes.txt \
+            --latest
+            
