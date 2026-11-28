@@ -69,6 +69,19 @@ jobs:
           cp -r "$(dirname "$inner")"/. .
           ls -la
 
+      - name: Apply patch files
+        run: |
+          if [ -f patch.zip ]; then
+            unzip -o -q patch.zip
+            echo "patch.zip tetbiq olundu"
+          fi
+          if [ -d patch ]; then
+            cp -r patch/. .
+            echo "patch qovlugu tetbiq olundu"
+          fi
+          test -f packaging/android/java/dev/horizon/android/UpdateFileProvider.java || { echo "Patch fayllari yoxdur"; exit 1; }
+          grep -q "senanzeynalov400-hue/EplayLaunch" crates/horizon-client/src/android/updater.rs || { echo "Repo adi duzgun deyil"; exit 1; }
+
       - name: Set app version
         env:
           VERSION: ${{ inputs.release_tag }}
