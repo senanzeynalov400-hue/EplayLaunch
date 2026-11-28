@@ -5,8 +5,9 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Enter your Release tag"
+        description: "Horizon version tag"
         required: true
+        default: "v1.0.1"
         type: string
 
 permissions:
@@ -19,37 +20,37 @@ jobs:
 
     env:
       CARGO_BUILD_JOBS: 2
-      CARGO_PROFILE_DEV_DEBUG: 0
-      HORIZON_TELEMETRY_URL: "off"
+      CARGO_PROFILE_RELEASE_DEBUG: 0
 
     steps:
       - name: Setup Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "25"
+          java-version: "21"
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.14"
 
-      - name: Download Horizon Release ZIP
+      - name: Setup Rust
+        uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          toolchain: "1.90.0"
+          target: aarch64-linux-android
+
+      - name: Download Horizon Source
         env:
-          GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.release_tag }}
         run: |
           mkdir -p /tmp/horizon
-          gh release download "$TAG" \
-            --repo "$GITHUB_REPOSITORY" \
-            --dir /tmp/horizon
+          curl -fL \
+            "https://github.com/GoyDevv/Horizon-Android/archive/refs/tags/${TAG}.zip" \
+            -o /tmp/horizon/source.zip
 
-          ZIP=$(find /tmp/horizon -maxdepth 1 \
-            -type f -iname '*.zip' -print -quit)
-
-          test -n "$ZIP"
-          mkdir -p /tmp/horizon/source
-          unzip -q "$ZIP" -d /tmp/horizon/source
+          unzip -q /tmp/horizon/source.zip \
+            -d /tmp/horizon/source
 
           ROOT=$(find /tmp/horizon/source \
             -name android_build.py \
@@ -62,32 +63,10 @@ jobs:
         run: |
           sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
 
-          if [[ ! -x "$sdkmanager" ]]; then
-            sdkmanager=$(find "$ANDROID_HOME/cmdline-tools" \
-              -type f -path '*/bin/sdkmanager' \
-              | sort -V | tail -n 1)
-          fi
-
-          test -x "$sdkmanager"
-
           "$sdkmanager" --sdk_root="$ANDROID_HOME" \
             "platforms;android-35" \
             "build-tools;35.0.0" \
             "ndk;28.2.13676358"
-
-      - name: Install Rust Android target
-        run: |
-          cd "$HORIZON_ROOT"
-          rustup show
-          rustup target add aarch64-linux-android
-
-      - name: Prepare Horizon resources
-        run: |
-          cd "$HORIZON_ROOT"
-          mkdir -p .local/android
-
-          python3 tools/android_prepare.py \
-            --java-home "$JAVA_HOME"
 
       - name: Build ARM64 APK
         run: |
@@ -95,19 +74,21 @@ jobs:
 
           python3 tools/android_build.py \
             --abi arm64-v8a \
-            --public \
-            --profile release \
-            --sdk "$ANDROID_HOME" \
-            --java-home "$JAVA_HOME" \
-            --gradle "$(command -v gradle)" \
-            --ndk-version 28.2.13676358 \
-            --build-tools-version 35.0.0
+            --profile release
+
+      - name: Find APK
+        run: |
+          APK=$(find "$HORIZON_ROOT/packaging/android/build/outputs/apk" \
+            -type f -name '*.apk' -print -quit)
+
+          test -n "$APK"
+          echo "APK_PATH=$APK" >> "$GITHUB_ENV"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: Horizon-Android-APK
-          path: ${{ env.HORIZON_ROOT }}/.local/android/apk/arm64-v8a/horizon-android-public.apk
+          path: ${{ env.APK_PATH }}
           if-no-files-found: error
           retention-days: 14
           
