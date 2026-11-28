@@ -103,8 +103,41 @@ jobs:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
         run: |
           mkdir -p .local/android
-          echo "$KEYSTORE_B64" | base64 -d > .local/android/debug.keystore
+          echo "$KEYSTORE_B64" | tr -d ' \r\n' | base64 -d > .local/android/debug.keystore
           ls -l .local/android/debug.keystore
+
+      - name: Check signing key
+        run: |
+          ks=.local/android/debug.keystore
+
+          echo "===== Keystore yoxlanilir ====="
+          if ! keytool -list -keystore "$ks" -storepass android > ks.txt 2>&1; then
+            cat ks.txt
+            echo "XETA: Keystore acilmadi. Store sifresi 'android' deyil ve ya secret xarabdir."
+            exit 1
+          fi
+          cat ks.txt
+
+          if ! grep -q "^androiddebugkey," ks.txt; then
+            aliases=$(grep "PrivateKeyEntry" ks.txt | cut -d, -f1)
+            count=$(printf '%s\n' "$aliases" | grep -c . || true)
+            echo "androiddebugkey alias-i yoxdur. Tapilan alias(lar): $aliases"
+            if [ "$count" -ne 1 ]; then
+              echo "XETA: Keystore-da tek acar olmalidir, $count tapildi."
+              exit 1
+            fi
+            echo ">>> '$aliases' adi androiddebugkey olaraq deyisdirilir"
+            keytool -changealias -keystore "$ks" -storepass android -keypass android \
+              -alias "$aliases" -destalias androiddebugkey \
+              || { echo "XETA: Acar sifresi 'android' deyil."; exit 1; }
+          fi
+
+          keytool -certreq -keystore "$ks" -storepass android -keypass android \
+            -alias androiddebugkey -file /dev/null \
+            || { echo "XETA: androiddebugkey acari 'android' sifresi ile acilmir."; exit 1; }
+
+          echo "===== Imza acari qaydasindadir ====="
+          keytool -list -v -keystore "$ks" -storepass android -alias androiddebugkey | grep -E "Alias name|SHA256:"
 
       - name: Setup Java 25
         uses: actions/setup-java@v4
@@ -194,10 +227,30 @@ jobs:
           distribution: temurin
           java-version: "21"
 
+      - name: Restore signing key again before build
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: |
+          ks=.local/android/debug.keystore
+          echo "Prepare-den sonra keystore:"
+          ls -l "$ks" || true
+          sha256sum "$ks" || true
+          mkdir -p .local/android
+          echo "$KEYSTORE_B64" | tr -d ' \r\n' | base64 -d > "$ks"
+          echo "Yeniden yazilan keystore:"
+          sha256sum "$ks"
+          keytool -certreq -keystore "$ks" -storepass android -keypass android \
+            -alias androiddebugkey -file /dev/null \
+            && echo "Imza acari Java 21 ile oxunur: OK" \
+            || { echo "XETA: Java 21 acari oxuya bilmir"; exit 1; }
+          echo "Butun keystore fayllari:"
+          find . -name '*.keystore' -o -name '*.jks' | grep -v '/.git/' || true
+
       - name: Build ARM64 APK
         env:
           BUILD_LABEL: ${{ inputs.release_tag }}
         run: |
+          set -o pipefail
           java -version
           python3 tools/android_build.py \
             --abi arm64-v8a \
@@ -209,7 +262,29 @@ jobs:
             --ndk-version 28.2.13676358 \
             --build-tools-version 35.0.0 \
             --dev-build "$BUILD_LABEL" \
-            --dev-version-code "$((1000 + GITHUB_RUN_NUMBER))"
+            --dev-version-code "$((1000 + GITHUB_RUN_NUMBER))" 2>&1 | tee build.log
+
+      - name: Show Gradle error
+        if: failure()
+        run: |
+          if [ ! -f build.log ]; then
+            echo "build.log yoxdur, xeta Build ARM64 APK adimindan evvel olub"
+            exit 0
+          fi
+          echo "===== GRADLE XETASI ====="
+          sed -n '/> Task :processReleaseManifestForPackage/,$p' build.log | grep -v "warning:" | head -n 200
+          echo
+          echo "===== What went wrong ====="
+          grep -n -A 30 "What went wrong" build.log || echo "'What went wrong' tapilmadi"
+
+      - name: Upload build log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build.log
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Verify APK
         run: |
