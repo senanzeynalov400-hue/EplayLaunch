@@ -1,0 +1,37 @@
+name: build-weapongame
+on:
+  push:
+    paths:
+      - WeaponGame.zip
+      - .github/workflows/weapongame.yml
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 25
+
+      - name: Zipi ac ve derle
+        run: |
+          unzip -q WeaponGame.zip -d proje
+          dosya=$(find proje -name pom.xml | head -n 1)
+          if [ -z "$dosya" ]; then
+            echo "Zip icinde pom.xml bulunamadi"
+            exit 1
+          fi
+          cd "$(dirname "$dosya")"
+          mvn -B -U clean package
+          mkdir -p "$GITHUB_WORKSPACE/cikti"
+          cp target/*.jar "$GITHUB_WORKSPACE/cikti/"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WeaponGame
+          path: cikti/*.jar
+          
