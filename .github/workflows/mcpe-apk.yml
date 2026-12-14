@@ -1,0 +1,87 @@
+name: build-mcpe-apk
+
+on:
+  push:
+    paths:
+      - mcpe-0.6.1-android-fix.zip
+      - .github/workflows/mcpe-apk.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  ZIP_ADI: mcpe-0.6.1-android-fix.zip
+  NDK_SURUMU: 21.4.7075529
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # AGP 7.4 JDK 17 ile calisir (JDK 21 degil)
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 7.6.4
+
+      - name: Android SDK ve NDK kur
+        run: |
+          set -e
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" "platforms;android-33" "build-tools;33.0.2" "ndk;$NDK_SURUMU"
+
+      - name: Zipi ac
+        run: |
+          set -e
+          if [ ! -f "$ZIP_ADI" ]; then
+            echo "$ZIP_ADI repo kokunde bulunamadi"
+            exit 1
+          fi
+          rm -rf proje
+          unzip -q -o "$ZIP_ADI" -d proje
+
+          # handheld/project/android/build.gradle dosyasini bul
+          dosya=$(find proje -not -path '*/__MACOSX/*' \
+            -path '*/handheld/project/android/build.gradle' | head -n 1)
+          if [ -z "$dosya" ]; then
+            echo "Zip icinde handheld/project/android/build.gradle bulunamadi"
+            exit 1
+          fi
+          echo "ANDROID_PROJE=$(dirname "$dosya")" >> "$GITHUB_ENV"
+
+      - name: APK derle
+        run: |
+          set -o pipefail
+          cd "$ANDROID_PROJE"
+          export ANDROID_SDK_ROOT="$ANDROID_HOME"
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$NDK_SURUMU"
+          gradle assembleDebug --no-daemon --stacktrace 2>&1 | tee "$GITHUB_WORKSPACE/build.log"
+
+      - name: APK dosyasini topla
+        run: |
+          set -e
+          mkdir -p cikti
+          cp "$ANDROID_PROJE"/build/outputs/apk/debug/*.apk cikti/
+          ls -la cikti
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MCPE-APK
+          path: cikti/*.apk
+          if-no-files-found: error
+
+      # Derleme hata verirse log'u indirip bana gonderebilirsin
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: build-log
+          path: build.log
+          if-no-files-found: ignore
+          
