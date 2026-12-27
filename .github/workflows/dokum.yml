@@ -6,17 +6,11 @@ on:
   workflow_dispatch:
 
 jobs:
-  dokum:
+  arac:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - run: |
-          sudo apt-get update && sudo apt-get install -y llvm
-          unzip -q libminecraftpe_so.zip -d so
-          so=$(find so -name libminecraftpe.so | head -n 1)
-          mkdir dokum
-          llvm-objdump -d --triple=thumbv7 --disassemble-symbols=_ZN5Block10initBlocksEv,_ZN5Block13registerBlockIS_JRA12_KciRK8MaterialEEERT_DpOT0_,_Z21registerBlockGraphicsRKN4Json5ValueERKSs,_Z12registerItemI9BlockItemJRKSsiEERT_DpOT0_ "$so" > dokum/kayit.txt
+      - run: pip download capstone --no-deps --only-binary=:all: -d arac
       - uses: actions/upload-artifact@v4
         with:
-          name: dokum
-          path: dokum
+          name: capstone
+          path: arac
