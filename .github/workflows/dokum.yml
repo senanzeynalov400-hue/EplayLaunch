@@ -2,7 +2,6 @@ name: dokum
 on:
   push:
     paths:
-      - libminecraftpe_so.zip
       - .github/workflows/dokum.yml
   workflow_dispatch:
 
@@ -11,16 +10,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
-      - name: Zipi ac ve dokum cikar
-        run: |
+      - run: |
           sudo apt-get update && sudo apt-get install -y llvm
           unzip -q libminecraftpe_so.zip -d so
           so=$(find so -name libminecraftpe.so | head -n 1)
           mkdir dokum
-          llvm-objdump -d --triple=thumbv7 --start-address=0x165c998 --stop-address=0x165d998 "$so" > dokum/blok.txt
-          llvm-objdump -d --triple=thumbv7 --start-address=0xde40bc --stop-address=0xde50bc "$so" > dokum/grafik.txt
-
+          llvm-objdump -d --triple=thumbv7 --disassemble-symbols=_ZN5Block10initBlocksEv,_ZN5Block13registerBlockIS_JRA12_KciRK8MaterialEEERT_DpOT0_,_Z21registerBlockGraphicsRKN4Json5ValueERKSs,_Z12registerItemI9BlockItemJRKSsiEERT_DpOT0_ "$so" > dokum/kayit.txt
       - uses: actions/upload-artifact@v4
         with:
           name: dokum
