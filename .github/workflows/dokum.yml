@@ -9,7 +9,8 @@ jobs:
   arac:
     runs-on: ubuntu-latest
     steps:
-      - run: pip download capstone --no-deps --only-binary=:all: -d arac
+      - run: |
+          pip download capstone --no-deps --only-binary=:all: -d arac
       - uses: actions/upload-artifact@v4
         with:
           name: capstone
