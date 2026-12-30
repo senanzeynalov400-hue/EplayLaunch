@@ -1,6 +1,9 @@
 name: Eplay Game APK Builder
 
 on:
+  push:
+    paths:
+      - ".github/workflows/eplay-build.yml"
   workflow_dispatch:
     inputs:
       release_tag:
@@ -14,7 +17,7 @@ on:
       source_tag:
         description: "Zip olan release-in tag-i"
         required: true
-        default: "v1.0.0"
+        default: "1.0.0"
       godot_version:
         description: "Godot versiyasi"
         required: true
@@ -32,18 +35,19 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
-      GODOT: ${{ inputs.godot_version }}
+      GODOT: ${{ inputs.godot_version || '4.8' }}
       KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
       GH_TOKEN: ${{ github.token }}
-      VERSION: ${{ inputs.release_tag }}
-      NOTES: ${{ inputs.release_notes }}
+      VERSION: ${{ inputs.release_tag || format('1.1.{0}', github.run_number) }}
+      NOTES: ${{ inputs.release_notes || 'Yenilikler yazilmayib' }}
+      SOURCE_TAG: ${{ inputs.source_tag || '1.0.0' }}
 
     steps:
       - name: Download source from release
         run: |
           [ -n "$KEYSTORE_B64" ] || { echo "ANDROID_KEYSTORE_B64 secret yoxdur"; exit 1; }
-          gh release download "${{ inputs.source_tag }}" --pattern 'Eplay_rust_1.zip' --repo "${{ github.repository }}"
-          unzip -q Eplay_rust_1.zip -d src
+          gh release download "$SOURCE_TAG" --pattern 'Eplay_rust*.zip' --repo "${{ github.repository }}"
+          unzip -q Eplay_rust*.zip -d src
           p=$(find src -maxdepth 3 -name project.godot | head -n 1)
           [ -n "$p" ] || { echo "Zip-de project.godot yoxdur"; exit 1; }
           echo "PROJECT=$PWD/$(dirname "$p")" >> "$GITHUB_ENV"
@@ -95,6 +99,7 @@ jobs:
         run: |
           APK="$GITHUB_WORKSPACE/Eplay-Game-$VERSION.apk"
           cd "$PROJECT"
+          grep -q import_etc2_astc project.godot || sed -i '/^\[rendering\]/a textures/vram_compression/import_etc2_astc=true' project.godot
           sed -i "s/^version\/code=.*/version\/code=$((1000 + GITHUB_RUN_NUMBER))/; s/^version\/name=.*/version\/name=\"$VERSION\"/" export_presets.cfg
           "$RUNNER_TEMP/godot/godot" --headless --import
           "$RUNNER_TEMP/godot/godot" --headless --export-debug VoxelEdition "$APK"
@@ -104,7 +109,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Eplay-Game-APK
-          path: Eplay-Game-${{ inputs.release_tag }}.apk
+          path: Eplay-Game-${{ env.VERSION }}.apk
           if-no-files-found: error
 
       - name: Create GitHub Release
