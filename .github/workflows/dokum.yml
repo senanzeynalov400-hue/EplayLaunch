@@ -3,15 +3,71 @@ on:
   push:
     paths:
       - .github/workflows/dokum.yml
+      - '**.zip'
   workflow_dispatch:
 
 jobs:
-  arac:
+  dokum:
     runs-on: ubuntu-latest
     steps:
-      - run: |
-          pip download capstone --no-deps --only-binary=:all: -d arac
+      - uses: actions/checkout@v4
+
+      - name: ARM araclari
+        run: sudo apt-get update && sudo apt-get install -y binutils-arm-linux-gnueabi
+
+      - name: Kutuphaneyi bul
+        run: |
+          for z in $(find . -name '*.zip'); do unzip -o -q "$z" -d lib; done
+          SO=$(find . -name 'libminecraftpe.so' | head -1)
+          test -n "$SO" || { echo "libminecraftpe.so bulunamadi"; exit 1; }
+          echo "SO=$SO" >> "$GITHUB_ENV"
+
+      - name: Dokum al
+        run: |
+          cat > dok.py <<'PY'
+          import os, re, subprocess
+          so = os.environ["SO"]
+          P = "arm-linux-gnueabi-"
+          def calis(*a):
+              return subprocess.run(a, capture_output=True, text=True, check=True).stdout
+          os.makedirs("cikti", exist_ok=True)
+          ham = calis(P + "nm", "-D", "-S", "--defined-only", so)
+          coz = subprocess.run([P + "c++filt"], input=ham, capture_output=True, text=True, check=True).stdout
+          open("cikti/semboller.txt", "w").write(coz)
+          gruplar = {
+              "fabrika": r"EntityFactory::|^EntityType(From|To)String",
+              "kimlik": r"EntityDefinitionIdentifier::",
+              "tanim": r"EntityDefinitionGroup::|EntityDefinitionDescriptor::(executeEvent|forceExecuteTrigger)",
+              "kayit": r"Entity::(reload|initializeComponents|reloadComponents|load|saveWithoutId|addAdditionalSaveData|readAdditionalSaveData)\(",
+              "sinif": r"EntityClassTree::|^Pig::",
+              "cizim": r"EntityRenderDispatcher::getRenderer|^PigRenderer::",
+              "dogurma": r"Spawner::(spawnMob|_spawnMob)",
+          }
+          say = dict.fromkeys(gruplar, 0)
+          gorulen = set()
+          for satir in coz.splitlines():
+              m = re.match(r"([0-9a-f]+) ([0-9a-f]+) [TtWw] (.+)", satir)
+              if not m:
+                  continue
+              adres, boy, ad = int(m[1], 16) & ~1, int(m[2], 16), m[3]
+              for g, desen in gruplar.items():
+                  if re.search(desen, ad) and (g, adres) not in gorulen:
+                      gorulen.add((g, adres))
+                      d = calis(P + "objdump", "-d", "-C", "-M", "force-thumb",
+                                "--start-address=%#x" % adres, "--stop-address=%#x" % (adres + boy), so)
+                      with open("cikti/%s.txt" % g, "a") as f:
+                          f.write("\n===== %s @ %#x boy=%d =====\n%s" % (ad, adres, boy, d))
+                      say[g] += 1
+          print(say)
+          PY
+          python3 dok.py
+          # PLT/GOT, sanal tablolar ve sabit yazilar
+          arm-linux-gnueabi-readelf -rW "$SO" | arm-linux-gnueabi-c++filt > cikti/relocs.txt
+          arm-linux-gnueabi-readelf -SW "$SO" > cikti/bolumler.txt
+          arm-linux-gnueabi-objdump -d -j .plt "$SO" > cikti/plt.txt
+          strings -t x "$SO" | grep -iE 'minecraft:|entities|entity|pig' > cikti/yazilar.txt
+
       - uses: actions/upload-artifact@v4
         with:
-          name: capstone
-          path: arac
+          name: dokum
+          path: cikti
