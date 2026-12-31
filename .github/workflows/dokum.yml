@@ -66,6 +66,11 @@ jobs:
           arm-linux-gnueabi-readelf -SW "$SO" > cikti/bolumler.txt
           arm-linux-gnueabi-objdump -d -j .plt "$SO" > cikti/plt.txt
           strings -t x "$SO" | grep -iE 'minecraft:|entities|entity|pig' > cikti/yazilar.txt
+          # isimsiz (yerel) yardimci fonksiyonlar: adres araligiyla
+          for aralik in 0x1562350:0x15625b8 0x1561930:0x1561c00; do
+            arm-linux-gnueabi-objdump -d -C -M force-thumb --start-address=${aralik%:*} \
+              --stop-address=${aralik#*:} "$SO" >> cikti/yerel.txt
+          done
 
       - uses: actions/upload-artifact@v4
         with:
