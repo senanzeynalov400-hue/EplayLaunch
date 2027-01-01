@@ -48,7 +48,7 @@ jobs:
           [ -n "$KEYSTORE_B64" ] || { echo "ANDROID_KEYSTORE_B64 secret yoxdur"; exit 1; }
           gh release download "$SOURCE_TAG" --pattern 'Eplay_rust*.zip' --repo "${{ github.repository }}"
           unzip -q Eplay_rust*.zip -d src
-          p=$(find src -maxdepth 3 -name project.godot | head -n 1)
+          p=$(find src -name project.godot | head -n 1)
           [ -n "$p" ] || { echo "Zip-de project.godot yoxdur"; exit 1; }
           echo "PROJECT=$PWD/$(dirname "$p")" >> "$GITHUB_ENV"
 
@@ -63,18 +63,6 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-
-      - name: Build Rust library
-        run: |
-          rustup target add aarch64-linux-android
-          cargo install cargo-ndk
-          cd "$PROJECT/rust"
-          mkdir -p ../bin
-          cargo build --release
-          cp target/release/libeplay.so ../bin/libeplay.x86_64.so
-          export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
-          cargo ndk -t arm64-v8a build --release
-          cp target/aarch64-linux-android/release/libeplay.so ../bin/libeplay.arm64.so
 
       - name: Install Godot
         run: |
